@@ -83,7 +83,7 @@ export async function GET(request) {
             ti.remarks, ${COMMENTS_SQL},
             ti.status, ti.department_id, ti.assigned_user_ids,
             tt.title, tt.description, tt.frequency,
-            d.name AS department_name, cu.full_name AS completed_by_name,
+            d.name AS department_name, ti.completed_by, cu.full_name AS completed_by_name,
             COALESCE((SELECT array_agg(au.full_name ORDER BY au.full_name)
                       FROM users au WHERE au.id = ANY(ti.assigned_user_ids)), '{}') AS assigned_user_names
      FROM task_instances ti

@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { LIMITS, send, errorText } from '@/lib/clientApi.js';
 import ScheduleFilters, { EMPTY_SCHEDULE_FILTERS, filterSchedules } from './ScheduleFilters.js';
+import RefreshControl from '@/components/ui/RefreshControl.js';
+import { useAutoRefresh } from '@/lib/useAutoRefresh.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = [
@@ -31,15 +33,15 @@ export default function SchedulesClient() {
   const [filters, setFilters] = useState(EMPTY_SCHEDULE_FILTERS);
   const [loadError, setLoadError] = useState(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const [tRes, oRes] = await Promise.all([
         fetch('/api/admin/templates'),
         fetch('/api/admin/org/lookup'),
       ]);
-      if (!tRes.ok) { setLoadError(await errorText(tRes, 'Failed to load schedules')); setLoading(false); return; }
-      if (!oRes.ok) { setLoadError(await errorText(oRes, 'Failed to load departments and users')); setLoading(false); return; }
+      if (!tRes.ok) { setLoadError(await errorText(tRes, 'Failed to load schedules')); setLoading(false); return false; }
+      if (!oRes.ok) { setLoadError(await errorText(oRes, 'Failed to load departments and users')); setLoading(false); return false; }
       const tData = await tRes.json();
       const oData = await oRes.json();
       setLoadError(null);
@@ -49,11 +51,16 @@ export default function SchedulesClient() {
     } catch (err) {
       console.error('Failed to load:', err);
       setLoadError('Cannot reach the server. Please refresh the page.');
+      setLoading(false);
+      return false;
     }
     setLoading(false);
+    return true;
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+  // Paused while the new/edit form is open, so its department and people lists do not change under the user.
+  const auto = useAutoRefresh(() => loadData({ silent: true }), { paused: showForm });
 
   const deptUsers = form.department_id
     ? users.filter((u) => String(u.department_id) === String(form.department_id))
@@ -206,6 +213,8 @@ export default function SchedulesClient() {
       <div className="sticky top-0 z-10 bg-slate-50 -mx-6 px-6 -mt-6 pt-6 pb-4">
         <div className="flex items-center justify-between mb-4">
           <h1 className="text-2xl font-bold text-slate-900">Task Schedules</h1>
+          <div className="flex items-center gap-2">
+          <RefreshControl {...auto} />
           <button
             onClick={() => { if (showForm) { cancelForm(); } else { setEditingId(null); setForm(EMPTY_FORM); setShowForm(true); } }}
             className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg
@@ -213,6 +222,7 @@ export default function SchedulesClient() {
           >
             {showForm ? 'Cancel' : '+ New Schedule'}
           </button>
+          </div>
         </div>
 
         <ScheduleFilters f={filters} onChange={(patch) => setFilters((p) => ({ ...p, ...patch }))}

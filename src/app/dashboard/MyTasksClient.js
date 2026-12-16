@@ -5,6 +5,8 @@ import { send, errorText } from '@/lib/clientApi.js';
 import TaskComment from '@/components/tasks/TaskComment.js';
 import DoneDialog from '@/components/tasks/DoneDialog.js';
 import TaskWindow from '@/components/tasks/TaskWindow.js';
+import RefreshControl from '@/components/ui/RefreshControl.js';
+import { useAutoRefresh } from '@/lib/useAutoRefresh.js';
 
 export default function MyTasksClient({ user }) {
   const [today, setToday] = useState([]);
@@ -20,11 +22,11 @@ export default function MyTasksClient({ user }) {
   const loadTasks = useCallback(async () => {
     try {
       const res = await fetch('/api/tasks/my');
-      if (res.status === 401) { window.location.href = '/login'; return; }
+      if (res.status === 401) { window.location.href = '/login'; return false; }
       if (!res.ok) {
         setLoadError(await errorText(res, 'Could not refresh your tasks; the list may be out of date'));
         setLoading(false);
-        return;
+        return false;
       }
       const data = await res.json();
       setLoadError(null);
@@ -35,15 +37,15 @@ export default function MyTasksClient({ user }) {
     } catch (err) {
       console.error('Failed to load tasks:', err);
       setLoadError('Cannot reach the server; your task list may be out of date.');
+      setLoading(false);
+      return false;
     }
     setLoading(false);
+    return true;
   }, []);
 
-  useEffect(() => {
-    loadTasks();
-    const interval = setInterval(loadTasks, 30000);
-    return () => clearInterval(interval);
-  }, [loadTasks]);
+  useEffect(() => { loadTasks(); }, [loadTasks]);
+  const auto = useAutoRefresh(loadTasks, { paused: doneTarget !== null });
 
   async function markComplete(taskId, remarks) {
     const r = await send(`/api/tasks/${taskId}/complete`, {
@@ -80,8 +82,13 @@ export default function MyTasksClient({ user }) {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-slate-900">My Tasks</h1>
-      <p className="text-slate-500 mt-1">{user.full_name} &middot; {user.department_name}</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">My Tasks</h1>
+          <p className="text-slate-500 mt-1">{user.full_name} &middot; {user.department_name}</p>
+        </div>
+        <RefreshControl {...auto} />
+      </div>
       {loadError && (
         <div className="mt-4 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{loadError}</div>
       )}

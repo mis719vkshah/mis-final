@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { send, errorText } from '@/lib/clientApi.js';
+import RefreshControl from '@/components/ui/RefreshControl.js';
+import { useAutoRefresh } from '@/lib/useAutoRefresh.js';
 
 const WEEKDAY = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
 const NICE = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -40,10 +42,11 @@ export default function HolidaysClient() {
   const load = useCallback(async (y) => {
     try {
       const res = await fetch(`/api/holidays?year=${y}`);
-      if (!res.ok) { setError(await errorText(res, 'Failed to load holidays')); return; }
+      if (!res.ok) { setError(await errorText(res, 'Failed to load holidays')); return false; }
       setList(await res.json());
       setError(null);
-    } catch { setError('Cannot reach the server. Please refresh.'); }
+      return true;
+    } catch { setError('Cannot reach the server. Please refresh.'); return false; }
   }, []);
 
   useEffect(() => {
@@ -51,6 +54,9 @@ export default function HolidaysClient() {
     (async () => { if (!cancelled) await load(year); })();
     return () => { cancelled = true; };
   }, [year, load]);
+
+  // Holidays rarely change: Refresh button only, no timer.
+  const auto = useAutoRefresh(() => load(year), { auto: false });
 
   async function checkImpact(e) {
     e.preventDefault();
@@ -98,6 +104,8 @@ export default function HolidaysClient() {
           <p className="text-sm text-slate-500">Company-wide. No task falls on a holiday or a Sunday: daily tasks are skipped, other tasks move to the previous working day.</p>
         </div>
         <div className="flex items-center gap-1">
+          <RefreshControl {...auto} auto={false} />
+          <span className="w-2" />
           <button onClick={() => setYear(year - 1)} className="px-2 py-1 border border-slate-300 rounded text-sm">‹</button>
           <span className="px-3 font-medium">{year}</span>
           <button onClick={() => setYear(year + 1)} className="px-2 py-1 border border-slate-300 rounded text-sm">›</button>

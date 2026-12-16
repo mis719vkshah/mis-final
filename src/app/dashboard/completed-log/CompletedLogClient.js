@@ -1,10 +1,22 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { errorText, downloadCSV } from '@/lib/clientApi.js';
 import TaskComment from '@/components/tasks/TaskComment.js';
 import ReopenDialog from '@/components/tasks/ReopenDialog.js';
+import EditCompletionDialog from '@/components/tasks/EditCompletionDialog.js';
+import RefreshControl from '@/components/ui/RefreshControl.js';
+import { actionBtn } from '@/components/ui/actionButton.js';
+import { useAutoRefresh } from '@/lib/useAutoRefresh.js';
 import LogFilters, { istToday } from './LogFilters.js';
+
+async function fetchLog(filters) {
+  const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== ''));
+  let res;
+  try { res = await fetch(`/api/admin/completed-log?${qs}`); } catch { throw new Error('Cannot reach the server. Please refresh.'); }
+  if (!res.ok) throw new Error(await errorText(res, 'Failed to load the log'));
+  return res.json();
+}
 
 export default function CompletedLogClient({ user }) {
   const today = istToday();
@@ -15,9 +27,14 @@ export default function CompletedLogClient({ user }) {
   const [data, setData] = useState({ rows: [], truncated: false, maxRows: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [reloadKey, setReloadKey] = useState(0);
   const [reopenTarget, setReopenTarget] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
   const canReopen = user?.can_reopen_tasks === true;
+  const canEdit = user?.is_super_admin === true;
+  const showActions = canReopen || canEdit;
+  const cols = showActions ? 9 : 8;
+  const filtersRef = useRef(filters);
+  useEffect(() => { filtersRef.current = filters; });
 
   // Filter options (departments, people who completed tasks, all active users for "assigned to").
   useEffect(() => {
@@ -39,23 +56,20 @@ export default function CompletedLogClient({ user }) {
   // Load the log whenever the filters change (search text is debounced by LogFilters).
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== ''));
-      try {
-        const res = await fetch(`/api/admin/completed-log?${qs}`);
-        if (cancelled) return;
-        if (!res.ok) { setError(await errorText(res, 'Failed to load the log')); setLoading(false); return; }
-        const j = await res.json();
-        if (cancelled) return;
-        setData(j);
-        setError(null);
-      } catch {
-        if (!cancelled) setError('Cannot reach the server. Please refresh.');
-      }
-      if (!cancelled) setLoading(false);
-    })();
+    fetchLog(filters)
+      .then((j) => { if (!cancelled) { setData(j); setError(null); } })
+      .catch((e) => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [filters, reloadKey]);
+  }, [filters]);
+
+  // Quiet re-load with the filters on screen; dropped if the filters changed meanwhile.
+  const refresh = useCallback(async () => {
+    const f = filtersRef.current;
+    const j = await fetchLog(f);
+    if (filtersRef.current === f) { setData(j); setError(null); }
+  }, []);
+  const auto = useAutoRefresh(refresh, { paused: reopenTarget !== null || editTarget !== null });
 
   const update = useCallback((patch) => {
     setLoading(true);
@@ -86,10 +100,13 @@ export default function CompletedLogClient({ user }) {
           <h1 className="text-2xl font-bold text-slate-900">Completed Log</h1>
           <p className="text-sm text-slate-500">Who completed what, and when (IST). On time = done by 11:59 pm on the due date.</p>
         </div>
-        <button onClick={exportCSV} disabled={loading || data.rows.length === 0}
-          className="px-4 py-2 bg-slate-800 text-white text-sm font-medium rounded-lg hover:bg-slate-900 disabled:opacity-40">
-          Export CSV ({data.rows.length})
-        </button>
+        <div className="flex items-center gap-2">
+          <RefreshControl {...auto} />
+          <button onClick={exportCSV} disabled={loading || data.rows.length === 0}
+            className="px-4 py-2 bg-slate-800 text-white text-sm font-medium rounded-lg hover:bg-slate-900 disabled:opacity-40 whitespace-nowrap">
+            Export CSV ({data.rows.length})
+          </button>
+        </div>
       </div>
 
       <LogFilters filters={filters} meta={meta} today={today} onChange={update} />
@@ -123,14 +140,14 @@ export default function CompletedLogClient({ user }) {
               <th className="px-4 py-3 font-medium">Completed By</th>
               <th className="px-4 py-3 font-medium">Department</th>
               <th className="px-4 py-3 font-medium">Timing</th>
-              {canReopen && <th className="px-4 py-3" />}
+              {showActions && <th className="px-4 py-3 font-medium text-right">Action</th>}
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={canReopen ? 9 : 8} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
+              <tr><td colSpan={cols} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>
             ) : data.rows.length === 0 ? (
-              <tr><td colSpan={canReopen ? 9 : 8} className="px-4 py-8 text-center text-slate-400">No completed tasks for these filters</td></tr>
+              <tr><td colSpan={cols} className="px-4 py-8 text-center text-slate-400">No completed tasks for these filters</td></tr>
             ) : data.rows.map((r) => (
               <tr key={r.id} className="border-b border-slate-100 last:border-0 align-top">
                 <td className="px-4 py-3 text-slate-500 whitespace-nowrap tabular-nums">#{r.id}</td>
@@ -151,9 +168,12 @@ export default function CompletedLogClient({ user }) {
                     ? <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-red-100 text-red-700">Late {r.days_late}d</span>
                     : <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-700">On time</span>}
                 </td>
-                {canReopen && (
-                  <td className="px-4 py-3 text-right">
-                    <button onClick={() => setReopenTarget(r)} className="text-xs text-amber-700 hover:text-amber-900 font-medium">Reopen</button>
+                {showActions && (
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      {canEdit && <button onClick={() => setEditTarget(r)} className={actionBtn('neutral')}>Edit</button>}
+                      {canReopen && <button onClick={() => setReopenTarget(r)} className={actionBtn('warn')}>Reopen</button>}
+                    </div>
                   </td>
                 )}
               </tr>
@@ -163,7 +183,11 @@ export default function CompletedLogClient({ user }) {
       </div>
       {reopenTarget && (
         <ReopenDialog task={reopenTarget} onClose={() => setReopenTarget(null)}
-          onDone={() => { setReopenTarget(null); setLoading(true); setReloadKey((k) => k + 1); }} />
+          onDone={() => { setReopenTarget(null); auto.refreshNow(); }} />
+      )}
+      {editTarget && (
+        <EditCompletionDialog task={editTarget} users={meta.users} onClose={() => setEditTarget(null)}
+          onDone={() => { setEditTarget(null); auto.refreshNow(); }} />
       )}
       <p className="text-xs text-slate-400 mt-2">Showing completions from {filters.from} to {filters.to}, newest first.</p>
     </div>

@@ -1,12 +1,15 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { send, downloadCSV, errorText } from '@/lib/clientApi.js';
 import TaskComment from '@/components/tasks/TaskComment.js';
 import TaskWindow from '@/components/tasks/TaskWindow.js';
 import ReopenDialog from '@/components/tasks/ReopenDialog.js';
 import { MarkDonePopover, ReassignPopover } from './TaskPopovers.js';
 import TaskFilters, { EMPTY_TASK_FILTERS } from './TaskFilters.js';
+import RefreshControl from '@/components/ui/RefreshControl.js';
+import { actionBtn } from '@/components/ui/actionButton.js';
+import { useAutoRefresh } from '@/lib/useAutoRefresh.js';
 
 const STATUS_COLORS = {
   PENDING: 'bg-yellow-100 text-yellow-700',
@@ -45,31 +48,47 @@ export default function AllTasksClient({ user }) {
 
   const [error, setError] = useState(null);
 
-  const loadTasks = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  // silent = automatic refresh: keep the table and ticked boxes on screen while new data loads.
+  // Only the newest request may update the screen (filters can change while one is in flight).
+  const latestReq = useRef(0);
+  const loadTasks = useCallback(async ({ silent = false } = {}) => {
+    const req = ++latestReq.current;
+    if (!silent) { setLoading(true); setError(null); }
     try {
       const params = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== ''));
       const res = await fetch(`/api/admin/tasks?${params}`);
+      if (req !== latestReq.current) return true;
       if (!res.ok) {
-        setError(await errorText(res, 'Failed to load tasks'));
-        setLoading(false);
-        return;
+        const msg = await errorText(res, 'Failed to load tasks');
+        if (!silent) { setError(msg); setLoading(false); }
+        return false;
       }
       const data = await res.json();
-      setTasks(data.tasks || []);
+      if (req !== latestReq.current) return true;
+      const list = data.tasks || [];
+      setTasks(list);
       setTruncated(data.truncated ? data.maxRows : null);
-      setSelected(new Set());
+      setError(null);
+      if (silent) {
+        const ids = new Set(list.map((t) => t.id));
+        setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))));
+      } else {
+        setSelected(new Set());
+      }
     } catch (err) {
       console.error('Failed to load tasks:', err);
-      setError('Failed to connect to server. Please refresh.');
+      if (!silent && req === latestReq.current) { setError('Failed to connect to server. Please refresh.'); setLoading(false); }
+      return false;
     }
-    setLoading(false);
+    if (req === latestReq.current) setLoading(false);
+    return true;
   }, [filters]);
 
   const updateFilters = useCallback((patch) => setFilters((f) => ({ ...f, ...patch })), []);
 
   useEffect(() => { loadTasks(); }, [loadTasks]);
+  const auto = useAutoRefresh(() => loadTasks({ silent: true }),
+    { paused: markDoneTarget !== null || reassignTarget !== null || reopenTarget !== null || selected.size > 0 });
 
   function toggleSelect(id) {
     setSelected((prev) => {
@@ -163,10 +182,13 @@ export default function AllTasksClient({ user }) {
             <h1 className="text-2xl font-bold text-slate-900">All Tasks List</h1>
             <p className="text-sm text-slate-500">Tasks open at any time between the From and To dates</p>
           </div>
-          <button onClick={exportCSV} disabled={loading || tasks.length === 0}
-            className="px-4 py-2 text-sm font-medium text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40">
-            Export CSV ({tasks.length})
-          </button>
+          <div className="flex items-center gap-2">
+            <RefreshControl {...auto} pausedNote={selected.size > 0 ? 'Paused while rows are ticked' : null} />
+            <button onClick={exportCSV} disabled={loading || tasks.length === 0}
+              className="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap">
+              Export CSV ({tasks.length})
+            </button>
+          </div>
         </div>
 
         <TaskFilters filters={filters} depts={depts} users={users} allDepts={user.can_view_all_depts === true}
@@ -247,7 +269,7 @@ export default function AllTasksClient({ user }) {
                 </td>
                 <td className="px-4 py-3 text-slate-500 text-xs">{t.completed_by_name || '—'}</td>
                 {showActions && (
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
                     {markDoneTarget === t.id && user.can_mark_done_others ? (
                       <MarkDonePopover users={users} depts={depts}
                         taskDeptId={String(t.dept_id || '')}
@@ -259,28 +281,24 @@ export default function AllTasksClient({ user }) {
                         onReassign={(di, uids) => handleReassign(t.id, di, uids)}
                         onCancel={() => setReassignTarget(null)} />
                     ) : (
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         {t.status !== 'COMPLETED' && user.can_mark_done_others && (
-                          <button onClick={() => { setMarkDoneTarget(t.id); setReassignTarget(null); }}
-                            className="text-xs text-green-600 hover:text-green-800 font-medium">
-                            Mark Done
+                          <button onClick={() => { setMarkDoneTarget(t.id); setReassignTarget(null); }} className={actionBtn('done')}>
+                            Mark done
                           </button>
                         )}
                         {t.status !== 'COMPLETED' && user.can_reassign_tasks && (
-                          <button onClick={() => { setReassignTarget(t.id); setMarkDoneTarget(null); }}
-                            className="text-xs text-blue-600 hover:text-blue-800 font-medium">
+                          <button onClick={() => { setReassignTarget(t.id); setMarkDoneTarget(null); }} className={actionBtn('neutral')}>
                             Reassign
                           </button>
                         )}
                         {t.status === 'COMPLETED' && user.can_reopen_tasks && (
-                          <button onClick={() => setReopenTarget(t)}
-                            className="text-xs text-amber-700 hover:text-amber-900 font-medium">
+                          <button onClick={() => setReopenTarget(t)} className={actionBtn('warn')}>
                             Reopen
                           </button>
                         )}
                         {t.status !== 'COMPLETED' && user.can_delete_tasks && (
-                          <button onClick={() => deleteTask(t.id, t.title)}
-                            className="text-xs text-red-600 hover:text-red-800 font-medium">
+                          <button onClick={() => deleteTask(t.id, t.title)} className={actionBtn('danger')}>
                             Delete
                           </button>
                         )}

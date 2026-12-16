@@ -4,9 +4,9 @@ import { getCurrentUser, hasPermission } from '@/lib/auth.js';
 import { query } from '@/lib/db.js';
 import { getISTDateString } from '@/lib/dates.js';
 import { parseId, isValidEmail, passwordError, MAX } from '@/lib/apiGuards.js';
-import { PERM_KEYS } from '@/lib/permissions.js';
+import { PERM_KEYS, SUPER_ADMIN_EMAIL } from '@/lib/permissions.js';
 
-const SUPER_ADMIN = 'admin@vkshah.com';
+const SUPER_ADMIN = SUPER_ADMIN_EMAIL;
 const PERM_FLAGS = PERM_KEYS;
 
 export async function PATCH(request, { params }) {

@@ -1,12 +1,22 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { errorText, downloadCSV } from '@/lib/clientApi.js';
 import { istToday, shiftDays } from '../completed-log/LogFilters.js';
 import KraTaskList from './KraTaskList.js';
+import RefreshControl from '@/components/ui/RefreshControl.js';
+import { useAutoRefresh } from '@/lib/useAutoRefresh.js';
 import { DailyBars, RankBars, Legend, RESULT, scoreOf, scored, partsOf, fmtPct, byScore, scoreClass } from './KraCharts.js';
 
 const sel = 'px-3 py-1.5 border border-slate-300 rounded-lg text-sm';
+
+async function fetchScores(f) {
+  let res;
+  try { res = await fetch(`/api/kra?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== ''))}`); }
+  catch { throw new Error('Cannot reach the server. Please refresh.'); }
+  if (!res.ok) throw new Error(await errorText(res, 'Failed to load scores'));
+  return res.json();
+}
 
 function ranges(today) {
   const [y, m, d] = today.split('-').map(Number);
@@ -46,21 +56,22 @@ export default function KraClient({ user }) {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/kra?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== ''))}`);
-        if (cancelled) return;
-        if (!res.ok) { setError(await errorText(res, 'Failed to load scores')); setLoading(false); return; }
-        const j = await res.json();
-        if (cancelled) return;
-        setData(j); setError(null);
-      } catch {
-        if (!cancelled) setError('Cannot reach the server. Please refresh.');
-      }
-      if (!cancelled) setLoading(false);
-    })();
+    fetchScores(f)
+      .then((j) => { if (!cancelled) { setData(j); setError(null); } })
+      .catch((e) => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [f]);
+
+  // Quiet re-load with the filters on screen; dropped if the filters changed meanwhile.
+  const fRef = useRef(f);
+  useEffect(() => { fRef.current = f; });
+  const refresh = useCallback(async () => {
+    const cur = fRef.current;
+    const j = await fetchScores(cur);
+    if (fRef.current === cur) { setData(j); setError(null); }
+  }, []);
+  const auto = useAutoRefresh(refresh);
 
   const people = useMemo(() => [...(data?.byPerson || [])].sort((a, b) =>
     byScore(a, b) || scored(b) - scored(a) || a.full_name.localeCompare(b.full_name)), [data]);
@@ -87,10 +98,13 @@ export default function KraClient({ user }) {
             {user.team ? (picked ? `Scores for ${picked.full_name}` : 'Scores from task completion') : `Your scores, ${user.full_name}`}
           </p>
         </div>
-        <button onClick={exportCSV} disabled={loading || people.length === 0}
-          className="px-4 py-2 text-sm font-medium text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40">
-          Export CSV
-        </button>
+        <div className="flex items-center gap-2">
+          <RefreshControl {...auto} />
+          <button onClick={exportCSV} disabled={loading || people.length === 0}
+            className="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap">
+            Export CSV
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 mb-4 flex flex-wrap items-end gap-2">

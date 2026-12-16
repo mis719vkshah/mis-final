@@ -66,6 +66,12 @@ export const DEFAULT_PERMS = Object.fromEntries(ALL_PERMS.map((p) => [p.key, p.o
 
 const has = (user, key) => user?.[key] === true;
 
+// The one built-in account that always keeps every permission. Some actions (editing a completed task) are for it alone.
+export const SUPER_ADMIN_EMAIL = 'admin@vkshah.com';
+export function isSuperAdmin(user) {
+  return typeof user?.email === 'string' && user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+}
+
 // Menu. A user only sees (and can open) the items their permissions allow.
 export const NAV_ITEMS = [
   { label: 'My Tasks', href: '/dashboard', icon: 'check', allowed: (u) => has(u, 'can_view_my_tasks') },

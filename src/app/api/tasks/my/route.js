@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentUser, hasPermission } from '@/lib/auth.js';
 import { query } from '@/lib/db.js';
 import { getISTDateString, addDays } from '@/lib/dates.js';
-import { COMMENTS_SQL, WINDOW_SQL } from '@/lib/taskSql.js';
+import { COMMENTS_SQL, WINDOW_SQL, notEditedSql } from '@/lib/taskSql.js';
 
 const UNDO_MINUTES = 15;
 
@@ -25,7 +25,8 @@ export async function GET() {
             d.name as department_name,
             cu.full_name as completed_by_name,
             (ti.status = 'COMPLETED' AND ti.completed_by = $3
-             AND ti.completed_at >= NOW() - make_interval(mins => $5)) as can_undo,
+             AND ti.completed_at >= NOW() - make_interval(mins => $5)
+             AND ${notEditedSql('ti')}) as can_undo,
             COALESCE(
               (SELECT array_agg(au.full_name ORDER BY au.full_name)
                FROM users au WHERE au.id = ANY(ti.assigned_user_ids)),

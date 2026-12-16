@@ -17,3 +17,12 @@ export const WINDOW_SQL = `to_char(ti.start_date, 'YYYY-MM-DD') AS start_date,
        THEN COALESCE((SELECT h.name FROM holidays h WHERE h.holiday_date = ti.original_date),
                      CASE WHEN EXTRACT(DOW FROM ti.original_date) = 0 THEN 'Sunday' END)
   END AS moved_reason`;
+
+// Prefix of the locked note written when the super admin edits a completed task
+// (api/admin/tasks/[id]/completion). Kept here so the undo rule below matches it exactly.
+export const EDIT_NOTE_PREFIX = 'Edited by super admin:';
+
+// True when the super admin edited this completion after it was made: the doer's 15-minute
+// Undo must not wipe that correction. `t` = SQL name of the task_instances row.
+export const notEditedSql = (t) => `NOT EXISTS (SELECT 1 FROM task_comments ec
+  WHERE ec.task_instance_id = ${t}.id AND ec.locked AND ec.body LIKE '${EDIT_NOTE_PREFIX}%' AND ec.created_at >= ${t}.completed_at)`;

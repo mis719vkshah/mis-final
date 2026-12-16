@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { LIMITS, send } from '@/lib/clientApi.js';
 import { PERM_GROUPS, ALL_PERMS, DEFAULT_PERMS } from '@/lib/permissions.js';
 import PermissionsModal from './PermissionsModal.js';
+import RefreshControl from '@/components/ui/RefreshControl.js';
+import { useAutoRefresh } from '@/lib/useAutoRefresh.js';
 
 function countPerms(user) {
   return ALL_PERMS.filter((p) => user[p.key]).length;
@@ -34,7 +36,7 @@ export default function AdminClient({ currentUser }) {
       if (!uRes.ok || !dRes.ok) {
         setError(`Failed to load data (${uRes.status}/${dRes.status})`);
         setLoading(false);
-        return;
+        return false;
       }
       const [uData, dData] = await Promise.all([uRes.json(), dRes.json()]);
       setUsers(uData.users || []);
@@ -42,11 +44,16 @@ export default function AdminClient({ currentUser }) {
     } catch (err) {
       console.error('Failed to load:', err);
       setError('Failed to connect to server. Please refresh.');
+      setLoading(false);
+      return false;
     }
     setLoading(false);
+    return true;
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+  // Users change rarely and this screen holds forms: Refresh button only, no timer.
+  const auto = useAutoRefresh(loadData, { auto: false });
 
   function isAdmin(u) { return u.email === 'admin@vkshah.com'; }
   const isMeAdmin = currentUser?.email === 'admin@vkshah.com';
@@ -147,7 +154,10 @@ export default function AdminClient({ currentUser }) {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-slate-900 mb-6">Users &amp; Permissions</h1>
+      <div className="flex items-center justify-between gap-4 mb-6">
+        <h1 className="text-2xl font-bold text-slate-900">Users &amp; Permissions</h1>
+        <RefreshControl {...auto} auto={false} />
+      </div>
 
       <div className="flex gap-1 mb-6">
         {['users', 'departments'].map((t) => (
