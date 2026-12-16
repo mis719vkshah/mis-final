@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser, hasPermission } from '@/lib/auth.js';
-import { query, getClient } from '@/lib/db.js';
+import { query } from '@/lib/db.js';
+import { validateDeptUsers } from '@/lib/taskValidation.js';
+import { parseId, canActOnDept, loadScopedTasks } from '@/lib/apiGuards.js';
 
 export async function POST(request) {
   const user = await getCurrentUser();
@@ -8,37 +10,36 @@ export async function POST(request) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const { taskIds, targetType, targetId, departmentId } = await request.json();
+  const { taskIds, departmentId, assignedUserIds } = await request.json().catch(() => ({}));
 
-  if (!taskIds || taskIds.length === 0 || !targetType || !departmentId) {
-    return NextResponse.json({ error: 'taskIds, targetType, and departmentId are required' }, { status: 400 });
+  if (!Array.isArray(taskIds) || taskIds.length === 0 || taskIds.length > 1000) {
+    return NextResponse.json({ error: 'taskIds must be a list of 1 to 1000 ids' }, { status: 400 });
+  }
+  const ids = [...new Set(taskIds.map(parseId))];
+  if (ids.includes(null)) {
+    return NextResponse.json({ error: 'taskIds contains an invalid id' }, { status: 400 });
   }
 
-  let assignedUserId = null;
-  let assignedGroupId = null;
-  if (targetType === 'USER') assignedUserId = targetId;
-  else if (targetType === 'GROUP') assignedGroupId = targetId;
+  const scoped = await loadScopedTasks(user, ids);
+  if (scoped.error) return NextResponse.json({ error: scoped.error }, { status: scoped.status });
 
-  const client = await getClient();
-  try {
-    await client.query('BEGIN');
-    for (const taskId of taskIds) {
-      await client.query(
-        `UPDATE task_instances
-         SET assigned_user_id = $1, assigned_group_id = $2, department_id = $3,
-             reassigned_by = $4, reassigned_at = NOW(),
-             status = CASE WHEN status = 'OVERDUE' THEN 'PENDING' ELSE status END
-         WHERE id = $5`,
-        [assignedUserId, assignedGroupId, departmentId, user.id, taskId]
-      );
-    }
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
+  const validated = await validateDeptUsers(departmentId, assignedUserIds ?? []);
+  if (validated.error) {
+    return NextResponse.json({ error: validated.error }, { status: 400 });
+  }
+  if (!canActOnDept(user, validated.departmentId)) {
+    return NextResponse.json({ error: 'You cannot move tasks into another department' }, { status: 403 });
   }
 
-  return NextResponse.json({ success: true, count: taskIds.length });
+  // One statement = atomic, no per-row loop.
+  const res = await query(
+    `UPDATE task_instances
+     SET assigned_user_ids = $1, department_id = $2,
+         reassigned_by = $3, reassigned_at = NOW(),
+         status = CASE WHEN status = 'OVERDUE' THEN 'PENDING' ELSE status END
+     WHERE id = ANY($4::int[])`,
+    [validated.userIds, validated.departmentId, user.id, ids]
+  );
+
+  return NextResponse.json({ success: true, count: res.rowCount });
 }

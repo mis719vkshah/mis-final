@@ -7,32 +7,42 @@ export function getISTDateString(date = new Date()) {
   }).format(date);
 }
 
+export function parseDateParts(dateStr) {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return { year, month, day };
+}
+
+export function getDayOfWeekFromDateStr(dateStr) {
+  const { year, month, day } = parseDateParts(dateStr);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
 export function getISTNow() {
   const now = new Date();
   return new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
 }
 
 export function getISTDayOfWeek(date = new Date()) {
-  const ist = new Date(date.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
-  return ist.getDay();
+  return getDayOfWeekFromDateStr(getISTDateString(date));
 }
 
 export function getISTDayOfMonth(date = new Date()) {
-  const ist = new Date(date.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
-  return ist.getDate();
+  return parseDateParts(getISTDateString(date)).day;
 }
 
 export function getISTMonth(date = new Date()) {
-  const ist = new Date(date.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
-  return ist.getMonth() + 1;
+  return parseDateParts(getISTDateString(date)).month;
 }
 
 export function lastDayOfMonth(year, month) {
-  return new Date(year, month, 0).getDate();
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 export function addDays(dateStr, days) {
-  const d = new Date(dateStr + 'T00:00:00+05:30');
-  d.setDate(d.getDate() + days);
-  return getISTDateString(d);
+  const { year, month, day } = parseDateParts(dateStr);
+  const d = new Date(Date.UTC(year, month - 1, day + days));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${da}`;
 }

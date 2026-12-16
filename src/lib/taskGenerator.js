@@ -1,5 +1,10 @@
-import { query, getClient } from './db.js';
-import { getISTDateString, getISTDayOfWeek, getISTDayOfMonth, getISTMonth, lastDayOfMonth } from './dates.js';
+import { query } from './db.js';
+import {
+  getISTDateString,
+  parseDateParts,
+  getDayOfWeekFromDateStr,
+  lastDayOfMonth,
+} from './dates.js';
 
 export async function markOverdueTasks() {
   const todayIST = getISTDateString();
@@ -10,17 +15,24 @@ export async function markOverdueTasks() {
   );
 }
 
-function doesTemplateMatchDate(tpl, targetDate) {
-  const dateStr = getISTDateString(targetDate);
-  const dayOfWeek = targetDate.getDay();
-  const dayOfMonth = targetDate.getDate();
-  const month = targetDate.getMonth() + 1;
-  const year = targetDate.getFullYear();
+function formatPgDate(d) {
+  if (!d) return null;
+  if (typeof d === 'string') return d.slice(0, 10);
+  // node-postgres parses SQL DATE into local midnight; read local Y/M/D to preserve the exact calendar date
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const da = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${da}`;
+}
+
+export function doesTemplateMatchDate(tpl, dateStr) {
+  const { year, month, day } = parseDateParts(dateStr);
+  const dayOfWeek = getDayOfWeekFromDateStr(dateStr);
   const lastDay = lastDayOfMonth(year, month);
 
   switch (tpl.frequency) {
     case 'ONCE':
-      return tpl.start_date && formatPgDate(tpl.start_date) === dateStr;
+      return Boolean(tpl.start_date && formatPgDate(tpl.start_date) === dateStr);
 
     case 'DAILY':
       if (!tpl.days_of_week || tpl.days_of_week.length === 0) {
@@ -29,73 +41,24 @@ function doesTemplateMatchDate(tpl, targetDate) {
       return tpl.days_of_week.includes(dayOfWeek);
 
     case 'WEEKLY':
-      return tpl.days_of_week && tpl.days_of_week.includes(dayOfWeek);
+      return Array.isArray(tpl.days_of_week) && tpl.days_of_week.includes(dayOfWeek);
 
     case 'MONTHLY':
       if (!tpl.day_of_month) return false;
-      return dayOfMonth === Math.min(tpl.day_of_month, lastDay);
+      return day === Math.min(tpl.day_of_month, lastDay);
+
+    case 'QUARTERLY':
+      // month_of_year = first month of the cycle; repeats every 3 months from it
+      if (!tpl.month_of_year || !tpl.day_of_month) return false;
+      return (month - tpl.month_of_year + 12) % 3 === 0 && day === Math.min(tpl.day_of_month, lastDay);
 
     case 'YEARLY':
       if (!tpl.month_of_year || !tpl.day_of_month) return false;
-      return month === tpl.month_of_year && dayOfMonth === Math.min(tpl.day_of_month, lastDay);
+      return month === tpl.month_of_year && day === Math.min(tpl.day_of_month, lastDay);
 
     default:
       return false;
   }
 }
 
-function formatPgDate(d) {
-  if (typeof d === 'string') return d.slice(0, 10);
-  return getISTDateString(d);
-}
-
-export async function generateTasksForNext90Days(templateId = null) {
-  let templateQuery = 'SELECT * FROM task_templates WHERE is_active = true';
-  const params = [];
-
-  if (templateId) {
-    templateQuery += ' AND id = $1';
-    params.push(templateId);
-  }
-
-  const { rows: templates } = await query(templateQuery, params);
-
-  if (templates.length === 0) return 0;
-
-  const today = new Date(getISTDateString() + 'T00:00:00+05:30');
-  let insertCount = 0;
-
-  const client = await getClient();
-  try {
-    await client.query('BEGIN');
-
-    for (const tpl of templates) {
-      for (let offset = 0; offset <= 90; offset++) {
-        const targetDate = new Date(today);
-        targetDate.setDate(today.getDate() + offset);
-
-        if (!doesTemplateMatchDate(tpl, targetDate)) continue;
-
-        const dateStr = getISTDateString(targetDate);
-
-        const res = await client.query(
-          `INSERT INTO task_instances
-             (template_id, due_date, department_id, assigned_user_id, assigned_group_id)
-           VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (template_id, due_date) DO NOTHING`,
-          [tpl.id, dateStr, tpl.department_id, tpl.assigned_user_id, tpl.assigned_group_id]
-        );
-        insertCount += res.rowCount;
-      }
-    }
-
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
-
-  return insertCount;
-}
+// Task creation lives in reconcile.js (holidays, Sundays and completion windows).

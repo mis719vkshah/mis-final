@@ -13,7 +13,7 @@ export default async function DashboardLayout({ children }) {
   return (
     <div className="min-h-screen flex bg-slate-50">
       <Sidebar user={user} />
-      <main className="flex-1 ml-56">
+      <main className="flex-1 ml-56 h-screen overflow-y-auto">
         <div className="p-6">{children}</div>
       </main>
     </div>

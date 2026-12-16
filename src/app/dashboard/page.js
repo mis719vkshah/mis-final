@@ -1,13 +1,9 @@
 export const dynamic = 'force-dynamic';
 
-import { redirect } from 'next/navigation';
-import { getCurrentUser, hasPermission } from '@/lib/auth.js';
+import { requirePage } from '@/lib/pageGuard.js';
 import MyTasksClient from './MyTasksClient.js';
 
 export default async function DashboardHome() {
-  const user = await getCurrentUser();
-  if (!hasPermission(user, 'can_view_my_tasks')) {
-    redirect('/login');
-  }
+  const user = await requirePage('/dashboard');
   return <MyTasksClient user={user} />;
 }

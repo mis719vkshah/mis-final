@@ -1,5 +1,6 @@
 import cron from 'node-cron';
-import { markOverdueTasks, generateTasksForNext90Days } from './taskGenerator.js';
+import { markOverdueTasks } from './taskGenerator.js';
+import { generateTasksForNext90Days } from './reconcile.js';
 
 let scheduled = false;
 

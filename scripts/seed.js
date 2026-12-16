@@ -25,14 +25,15 @@ async function seed() {
 
     const hash = await bcrypt.hash('admin123', 10);
     await client.query(
-      `INSERT INTO users (emp_code, full_name, password_hash, department_id,
+      `INSERT INTO users (email, full_name, password_hash, department_id,
         can_view_my_tasks, can_complete_tasks, can_view_all_tasks,
-        can_reassign_tasks, can_view_all_depts, can_manage_schedules, can_manage_users)
-       VALUES ($1, $2, $3, $4, true, true, true, true, true, true, true)
-       ON CONFLICT (emp_code) DO NOTHING`,
-      ['ADMIN001', 'System Admin', hash, deptIds['Management']]
+        can_reassign_tasks, can_mark_done_others, can_view_all_depts, can_manage_schedules, can_manage_users, can_view_completed_log, can_add_comments, can_manage_holidays,
+        can_delete_tasks, can_reopen_tasks, can_view_own_kra, can_view_team_kra)
+       VALUES ($1, $2, $3, $4, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true)
+       ON CONFLICT (email) DO NOTHING`,
+      ['admin@vkshah.com', 'System Admin', hash, deptIds['Management']]
     );
-    console.log('Admin user seeded: ADMIN001 / admin123');
+    console.log('Admin user seeded: admin@vkshah.com / admin123');
 
     await client.query('COMMIT');
     console.log('Seed complete.');

@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  /* config options here */
+  allowedDevOrigins: ['192.168.1.72', '192.168.1.*'],
   turbopack: {
     rules: {
       "*.css": {

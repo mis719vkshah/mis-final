@@ -1,7 +1,7 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'OrgMIS - Task Management',
+  title: 'MIS - VK Shah',
   description: 'Internal Management Information System',
 };
 

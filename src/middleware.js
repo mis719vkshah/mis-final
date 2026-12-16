@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server';
-import { jwtVerify } from 'jose';
 
 const PUBLIC_PATHS = ['/login', '/api/auth/login'];
-const SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
 
-export async function middleware(request) {
+export function middleware(request) {
   const { pathname } = request.nextUrl;
 
   if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
@@ -24,15 +22,7 @@ export async function middleware(request) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 
-  try {
-    await jwtVerify(token, SECRET);
-    return NextResponse.next();
-  } catch {
-    if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ error: 'Session expired' }, { status: 401 });
-    }
-    return NextResponse.redirect(new URL('/login', request.url));
-  }
+  return NextResponse.next();
 }
 
 export const config = {
