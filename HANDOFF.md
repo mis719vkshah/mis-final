@@ -76,9 +76,13 @@ All 5 phases built, compiling (22 routes, 0 errors), **tested end-to-end against
 ### What does NOT exist yet
 - Email reminders (no email provider chosen).
 - Data import script from Google Sheets.
-- Backup scripts.
-- PM2 config for production.
 - Tests (recurrence, permissions).
+
+### Running in production (2026-12-19)
+- **Auto-start at PC boot**: `scripts/register-server-task.ps1` (run once, ADMIN PowerShell) registers Task Scheduler task `MIS Checklist Server` → runs `scripts/start-server.ps1` as SYSTEM at start-up (30 s delay), no log-in needed; restarts the app up to 5× if it crashes. Chosen over PM2/NSSM: built into Windows, nothing to download.
+- `start-server.ps1` waits up to 3 min for PostgreSQL on 5432, refuses to start without `.env.local` / a build, skips if port 3000 is taken. Logs in `logs/` (gitignored): `start-log.txt`, `server.log`, `server-error.log` (+ `.old` from previous run). Tested by hand 2026-12-19 (start, HTTP 200, skip-if-running); the task itself was not registered on the old PC.
+- After code changes: `npm run build`, then `Stop-ScheduledTask` + `Start-ScheduledTask -TaskName 'MIS Checklist Server'`.
+- **Backups**: `scripts/backup-db.ps1` (+ `register-backup-task.ps1` for a daily task). DB password in the repo was the default `postgres` and was public on GitHub until commit 9fbf4af — set a strong one on the new server.
 
 ## Database setup (already done on this machine)
 PostgreSQL 17 is installed at `C:\Program Files\PostgreSQL\17\`, running on port 5432, password `postgres`.
