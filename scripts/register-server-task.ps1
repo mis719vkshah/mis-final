@@ -4,11 +4,12 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File "<app folder>\scripts\register-server-task.ps1"
 
   Start now without rebooting:  Start-ScheduledTask -TaskName 'MIS Checklist Server'
-  Stop the app:                 Stop-ScheduledTask -TaskName 'MIS Checklist Server'
+  Restart (e.g. after npm run build):  Stop-ScheduledTask, then Start-ScheduledTask
   Remove auto-start:            Unregister-ScheduledTask -TaskName 'MIS Checklist Server' -Confirm:$false
 
-  Runs as SYSTEM at start-up. If the app crashes, Windows restarts it (up to 5 times, 1 minute apart).
-  Logs: <app folder>\logs\
+  Runs start-server.ps1 as SYSTEM at start-up. start-server.ps1 itself restarts the app whenever
+  it stops (10 s later, no limit). Windows' own retry (5 times, 1 minute apart) only covers the
+  script failing to launch. Logs: <app folder>\logs\
 #>
 param([string]$TaskName = 'MIS Checklist Server')
 $ErrorActionPreference = 'Stop'

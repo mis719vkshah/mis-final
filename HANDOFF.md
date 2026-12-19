@@ -79,9 +79,9 @@ All 5 phases built, compiling (22 routes, 0 errors), **tested end-to-end against
 - Tests (recurrence, permissions).
 
 ### Running in production (2026-12-19)
-- **Auto-start at PC boot**: `scripts/register-server-task.ps1` (run once, ADMIN PowerShell) registers Task Scheduler task `MIS Checklist Server` → runs `scripts/start-server.ps1` as SYSTEM at start-up (30 s delay), no log-in needed; restarts the app up to 5× if it crashes. Chosen over PM2/NSSM: built into Windows, nothing to download.
-- `start-server.ps1` waits up to 3 min for PostgreSQL on 5432, refuses to start without `.env.local` / a build, skips if port 3000 is taken. Logs in `logs/` (gitignored): `start-log.txt`, `server.log`, `server-error.log` (+ `.old` from previous run). Tested by hand 2026-12-19 (start, HTTP 200, skip-if-running); the task itself was not registered on the old PC.
-- After code changes: `npm run build`, then `Stop-ScheduledTask` + `Start-ScheduledTask -TaskName 'MIS Checklist Server'`.
+- **Auto-start at PC boot**: `scripts/register-server-task.ps1` (run once, ADMIN PowerShell) registers Task Scheduler task `MIS Checklist Server` → runs `scripts/start-server.ps1` as SYSTEM at start-up (30 s delay), no log-in needed. Chosen over PM2/NSSM: built into Windows, nothing to download.
+- `start-server.ps1` loops forever: waits for PostgreSQL on 5432, starts the app, and when it exits for any reason restarts it 10 s later. Refuses to start without `.env.local` / a build. **Gotcha:** killing the script (Stop-ScheduledTask) leaves the node app orphaned and still serving; so on every start the script first kills a copy of THIS app on port 3000 (matched by command line), and `-Stop` does just that. Task Scheduler's RestartCount does NOT fire on a non-zero exit, so the loop is what restarts. Logs in `logs/` (gitignored): `start-log.txt`, `server.log`, `server-error.log` (+ `.old`). Tested by hand 2026-12-19: crash → back in ~10 s; kill script + start → orphan replaced; kill script + `-Stop` → port free. Task itself not registered on the old PC.
+- Restart after code changes: `npm run build`, then `Stop-ScheduledTask` + `Start-ScheduledTask -TaskName 'MIS Checklist Server'`. Stop completely: `Stop-ScheduledTask`, then `start-server.ps1 -Stop`.
 - **Backups**: `scripts/backup-db.ps1` (+ `register-backup-task.ps1` for a daily task). DB password in the repo was the default `postgres` and was public on GitHub until commit 9fbf4af — set a strong one on the new server.
 
 ## Database setup (already done on this machine)
