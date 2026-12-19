@@ -1,8 +1,13 @@
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
 
+if (!process.env.DATABASE_URL) {
+  console.error('DATABASE_URL is not set. Run with: npm run seed (it reads .env.local)');
+  process.exit(1);
+}
+
 const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/mis_db',
+  connectionString: process.env.DATABASE_URL,
 });
 
 async function seed() {
