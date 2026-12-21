@@ -5,7 +5,9 @@
   Run by hand (PowerShell):
     powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Download\deep\mis2\checklist-app\scripts\backup-db.ps1"
 
-  Optional settings, e.g.:  -BackupDir "E:\Backups\mis"  -KeepDays 60  -CopyTo "G:\My Drive\MIS backups"
+  Optional settings, e.g.:  -BackupDir "E:\Backups\mis"  -KeepDays 60  -CopyTo "F:\MIS backups"
+  (Use local or external drives. The nightly task runs as SYSTEM, which cannot see network
+  drives or Google Drive's G: drive.)  KeepDays/KeepMin clean-up applies to both folders.
 
   The database name and password come from checklist-app\.env.local (DATABASE_URL).
   No password is stored in this file. Every run writes one line to backup-log.txt.
@@ -20,13 +22,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
-$log = Join-Path $BackupDir 'backup-log.txt'
+# Central log in <app>\logs\ : always reachable, even when BackupDir is on an unplugged drive.
+# The backup GUI reads its status from this file.
+$appLogDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'logs'
+New-Item -ItemType Directory -Force -Path $appLogDir | Out-Null
+$appLog = Join-Path $appLogDir 'backup-log.txt'
+$log = $null
 
 function Write-Log([string]$msg) {
   $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
   Write-Output $line
-  Add-Content -Path $log -Value $line -Encoding UTF8
+  Add-Content -Path $appLog -Value $line -Encoding UTF8
+  if ($log) { try { Add-Content -Path $log -Value $line -Encoding UTF8 } catch {} }
 }
 
 # Runs a PostgreSQL tool; returns its output. Does not stop on its warnings, only on a failed exit code.
@@ -42,6 +49,11 @@ function Invoke-PgTool([string]$exe, [string[]]$arguments) {
 $partial = $null
 try {
   if ($KeepDays -lt 1 -or $KeepMin -lt 1) { throw 'KeepDays and KeepMin must be at least 1' }
+  $qual = Split-Path -Qualifier $BackupDir -ErrorAction SilentlyContinue
+  if ($qual -and -not (Test-Path -LiteralPath "$qual\")) { throw "Drive $qual is not connected (backup folder $BackupDir)" }
+  # (New-Item fails on a drive root like E:\, so only create the folder when it is missing)
+  if (-not (Test-Path -LiteralPath $BackupDir)) { New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null }
+  $log = Join-Path $BackupDir 'backup-log.txt'
 
   # 1. PostgreSQL tools: newest installed version
   $dumpExe = Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\pg_dump.exe' -ErrorAction SilentlyContinue |
@@ -82,27 +94,37 @@ try {
   $sizeKb = [math]::Round((Get-Item -LiteralPath $final).Length / 1KB)
   Write-Log ("OK  {0}  ({1} KB, {2} tables)" -f (Split-Path $final -Leaf), $sizeKb, $tables)
 
-  # 5. Optional second copy (e.g. USB or Google Drive folder)
+  # 5. Optional second copy (e.g. external drive)
+  $copied = $false
   if ($CopyTo) {
     try {
-      New-Item -ItemType Directory -Force -Path $CopyTo | Out-Null
+      $cq = Split-Path -Qualifier $CopyTo -ErrorAction SilentlyContinue
+      if ($cq -and -not (Test-Path -LiteralPath "$cq\")) { throw "drive $cq is not connected" }
+      if (-not (Test-Path -LiteralPath $CopyTo)) { New-Item -ItemType Directory -Force -Path $CopyTo | Out-Null }
       Copy-Item -LiteralPath $final -Destination $CopyTo -Force
+      $copied = $true
       Write-Log "    copied to $CopyTo"
     } catch { Write-Log "WARNING  copy to $CopyTo failed: $($_.Exception.Message)" }
   }
 
-  # 6. Remove old backups of this database: older than KeepDays, but always keep the newest KeepMin
+  # 6. Remove old backups of this database in both folders: older than KeepDays, but always keep
+  #    the newest KeepMin. The backup is already safe, so a file that cannot be removed is a WARNING.
   $cutoff = (Get-Date).AddDays(-$KeepDays)
-  $old = Get-ChildItem -LiteralPath $BackupDir -File |
-    Where-Object { $_.Name -match ('^' + [regex]::Escape($dbName) + '_\d{4}-\d{2}-\d{2}_\d{4,6}\.dump$') } |
-    Sort-Object LastWriteTime -Descending | Select-Object -Skip $KeepMin |
-    Where-Object { $_.LastWriteTime -lt $cutoff }
-  foreach ($f in $old) {
-    Remove-Item -LiteralPath $f.FullName
-    Write-Log "    removed old backup $($f.Name)"
+  $folders = @($BackupDir) + $(if ($copied) { @($CopyTo) } else { @() })
+  foreach ($dir in $folders) {
+    $old = Get-ChildItem -LiteralPath $dir -File |
+      Where-Object { $_.Name -match ('^' + [regex]::Escape($dbName) + '_\d{4}-\d{2}-\d{2}_\d{4,6}\.dump$') } |
+      Sort-Object LastWriteTime -Descending | Select-Object -Skip $KeepMin |
+      Where-Object { $_.LastWriteTime -lt $cutoff }
+    foreach ($f in $old) {
+      try {
+        Remove-Item -LiteralPath $f.FullName -Force
+        Write-Log "    removed old backup $($f.FullName)"
+      } catch { Write-Log "WARNING  could not remove old backup $($f.FullName): $($_.Exception.Message)" }
+    }
   }
   Get-ChildItem -LiteralPath $BackupDir -Filter '*.dump.partial' -File |
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -ErrorAction SilentlyContinue
   exit 0
 }
 catch {

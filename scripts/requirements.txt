@@ -1,0 +1,16 @@
+# Backup GUI (backup-gui.pyw + backup_core.py) - Python requirements
+#
+# No packages to install: it uses only Python's standard library
+# (tkinter, ctypes, json, subprocess, pathlib).
+#
+# Needs:
+#   - Python 3.10 or newer for Windows (tested with 3.14), from python.org
+#     During install tick "Add python.exe to PATH". The standard install includes tkinter.
+#   - PostgreSQL installed on the same PC (pg_dump / pg_restore are used by backup-db.ps1)
+#   - checklist-app\.env.local with DATABASE_URL
+#
+# Check Python is ready:
+#   python -c "import tkinter; print('Python and Tkinter OK')"
+#
+# Running this is safe and installs nothing:
+#   pip install -r requirements.txt
