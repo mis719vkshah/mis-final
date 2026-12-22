@@ -25,8 +25,10 @@ function ranges(today) {
   const lastMonthEnd = shiftDays(monthStart, -1);
   const pad = (n) => String(n).padStart(2, '0');
   const q = new Date(Date.UTC(y, m - 3, 1));
+  const weekStart = shiftDays(today, -((dow + 6) % 7)); // Monday of this week
   return [
-    ['This week', shiftDays(today, -((dow + 6) % 7)), today],
+    ['This week', weekStart, today],
+    ['Last week', shiftDays(weekStart, -7), shiftDays(weekStart, -1)], // Monday to Sunday
     ['This month', monthStart, today],
     ['Last month', `${lastMonthEnd.slice(0, 8)}01`, lastMonthEnd],
     ['Last 3 months', `${q.getUTCFullYear()}-${pad(q.getUTCMonth() + 1)}-01`, today],
@@ -37,7 +39,8 @@ function ranges(today) {
 export default function KraClient({ user }) {
   const today = istToday();
   const presets = ranges(today);
-  const DEFAULTS = { from: presets[1][1], to: presets[1][2], deptId: '', userId: '' };
+  const month = presets.find(([label]) => label === 'This month');
+  const DEFAULTS = { from: month[1], to: month[2], deptId: '', userId: '' };
   const [f, setF] = useState(DEFAULTS);
   const [listKind, setListKind] = useState(null);
   const changed = Object.keys(DEFAULTS).some((k) => f[k] !== DEFAULTS[k]);
@@ -82,7 +85,7 @@ export default function KraClient({ user }) {
   const picked = f.userId ? meta.people.find((p) => String(p.id) === String(f.userId)) : null;
 
   function exportCSV() {
-    const headers = ['Person', 'Department', 'On time', 'Delayed', 'Not done / Overdue', 'Still open', 'Delayed %', 'Not done %', 'Score % (0 = all on time)'];
+    const headers = ['Person', 'Department', 'On time', 'Not Done On Time', 'Not done / Overdue', 'Still open', 'Not Done On Time %', 'Not done %', 'Score % (0 = all on time)'];
     downloadCSV(`kra_${f.from}_to_${f.to}.csv`, headers, people.map((p) => {
       const pt = partsOf(p);
       return [p.full_name, p.department_name || '', p.on_time, p.late, p.not_done, p.open, pt.delayed ?? '', pt.notDone ?? '', scoreOf(p) ?? ''];
@@ -145,19 +148,22 @@ export default function KraClient({ user }) {
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">
         {[
           ['Score', fmtPct(scoreOf(s)), '0% = all on time', scoreClass(scoreOf(s))],
-          ['Delayed', s.late ?? 0, `${fmtPct(sp.delayed)} · done after last day`, 'text-slate-900', RESULT[1].color, 'late'],
-          ['Not done / Overdue', s.not_done ?? 0, `${fmtPct(sp.notDone)} · last day passed`, 'text-slate-900', RESULT[2].color, 'not_done'],
+          ['Not Done On Time', s.late ?? 0, 'done after last day', 'text-slate-900', RESULT[1].color, 'late', sp.delayed],
+          ['Not done / Overdue', s.not_done ?? 0, 'last day passed', 'text-slate-900', RESULT[2].color, 'not_done', sp.notDone],
           ['On time', s.on_time ?? 0, `of ${scored(s)} scored tasks`, 'text-slate-900', RESULT[0].color, 'on_time'],
           ['Still open', s.open ?? 0, 'not scored yet', 'text-slate-500', '#94a3b8', 'open'],
-        ].map(([label, val, sub, cls, dot, kind]) => {
+        ].map(([label, val, sub, cls, dot, kind, pct]) => {
           const body = (
             <>
-              <p className="text-xs text-slate-500 flex items-center gap-1.5">
+              <p className="text-sm font-medium text-slate-600 flex items-center gap-1.5">
                 {dot && <span className="w-2.5 h-2.5 rounded-sm" style={{ background: dot }} />}{label}
               </p>
               <p className={`text-2xl font-bold mt-0.5 tabular-nums ${cls}`}>{loading ? '…' : val}</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">{sub}</p>
-              {kind && <p className="text-[11px] text-blue-600 mt-1">View tasks ›</p>}
+              {pct !== undefined && (
+                <p className={`text-base font-semibold tabular-nums ${pct ? 'text-red-600' : 'text-green-700'}`}>{loading ? '' : fmtPct(pct)}</p>
+              )}
+              <p className="text-xs text-slate-500 mt-0.5">{sub}</p>
+              {kind && <p className="text-xs text-blue-600 mt-1">View tasks ›</p>}
             </>
           );
           return kind ? (
@@ -201,7 +207,7 @@ export default function KraClient({ user }) {
               <th className="text-left px-4 py-3 font-medium">Department</th>
               {RESULT.map((r) => <th key={r.key} className="text-right px-4 py-3 font-medium">{r.label}</th>)}
               <th className="text-right px-4 py-3 font-medium">Still open</th>
-              <th className="text-right px-4 py-3 font-medium">Delayed %</th>
+              <th className="text-right px-4 py-3 font-medium">Not Done On Time %</th>
               <th className="text-right px-4 py-3 font-medium">Not done %</th>
               <th className="text-right px-4 py-3 font-medium">Score</th>
             </tr>
@@ -215,8 +221,8 @@ export default function KraClient({ user }) {
                 <td className="px-4 py-2.5 text-slate-600">{p.department_name || '—'}</td>
                 {RESULT.map((r) => <td key={r.key} className="px-4 py-2.5 text-right tabular-nums">{p[r.key]}</td>)}
                 <td className="px-4 py-2.5 text-right tabular-nums text-slate-500">{p.open}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">{fmtPct(partsOf(p).delayed)}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">{fmtPct(partsOf(p).notDone)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums font-medium text-slate-800">{fmtPct(partsOf(p).delayed)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums font-medium text-slate-800">{fmtPct(partsOf(p).notDone)}</td>
                 <td className={`px-4 py-2.5 text-right tabular-nums font-semibold ${scoreClass(scoreOf(p))}`}>{fmtPct(scoreOf(p))}</td>
               </tr>
             ))}
@@ -225,7 +231,7 @@ export default function KraClient({ user }) {
       </div>
       <p className="text-xs text-slate-400">
         Counts tasks whose last day falls between From and To. Score starts at 0% (everything done on time) and goes down:
-        Score = −(delayed + not done) ÷ (on time + delayed + not done). Example: 6 of 10 on time = −40%.
+        Score = −(not done on time + not done) ÷ (on time + not done on time + not done). Example: 6 of 10 on time = −40%.
         Tasks still open before their last day are not scored yet. Department-wide tasks count only in department figures.
       </p>
       {listKind && (

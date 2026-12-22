@@ -5,7 +5,7 @@ import { useState } from 'react';
 // Status colours (fixed): never used for anything else. Always shown with a text label too.
 export const RESULT = [
   { key: 'on_time', label: 'On time', color: '#0aac23' },
-  { key: 'late', label: 'Delayed', color: '#fbb315' },
+  { key: 'late', label: 'Not Done On Time', color: '#fbb315' },
   { key: 'not_done', label: 'Not done / Overdue', color: '#dc3c3d' },
 ];
 const GRID = '#e7e7e7';
@@ -123,7 +123,7 @@ export function DailyBars({ trend: raw, bucket, from, to }) {
       <p className="text-sm font-medium text-slate-700 mb-1">
         Tasks per {bucket === 'day' ? 'day' : bucket === 'week' ? 'week (long range)' : 'month (long range)'} by result
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="On time, delayed and not done tasks per period">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="On time, not done on time and not done tasks per period">
         {ticks.map((v) => (
           <g key={v}>
             <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={v === 0 ? AXIS : GRID} />
@@ -170,8 +170,8 @@ export function RankBars({ rows, nameKey, onPick, empty }) {
                 <div key={res.key} style={{ width: `${(r[res.key] / n) * 100}%`, background: res.color }} />
               ) : null))}
             </div>
-            <span className="w-24 shrink-0 text-right text-sm font-semibold text-slate-900 tabular-nums">
-              {fmtPct(s)} <span className="text-xs font-normal text-slate-400">of {n}</span>
+            <span className="w-32 shrink-0 text-right text-base font-bold text-slate-900 tabular-nums">
+              {fmtPct(s)} <span className="text-sm font-normal text-slate-500">of {n}</span>
             </span>
             {hover === r.id && <Tip x="50%" y={0}><TipBody title={r[nameKey]} row={r} /></Tip>}
           </div>
